@@ -1,7 +1,4 @@
-
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
-import { Analytics } from '@vercel/analytics/react';
-
 import MainLayout from './layouts/MainLayout';
 import HomePage from './pages/HomePage';
 import NewsPage from './pages/NewsPage';
@@ -10,7 +7,7 @@ import Announcements from './pages/Announcements';
 import Bsa from './pages/bsa/bsa';
 import GpaCalculator from "./pages/GpaCalculator";
 import Creators from './pages/Creators';
-import StudentServices from './pages/service/shome';
+import StudentServices from './pages/service/shome';  
 import Volunteer from './pages/volunteer/volunteer';
 import Research from './pages/research/Research';
 import NewsDetail from './pages/NewsDetail';
@@ -24,6 +21,7 @@ import Newsbsa from './pages/bsa/newsbsa';
 import BSADetail from './pages/bsa/bsadetail';
 import Allan from './pages/allan';
 import CurriculumPlanner from './pages/curriculum';
+
 
 function App() {
   return (
@@ -54,8 +52,6 @@ function App() {
           <Route path="/curriculum" element={<CurriculumPlanner />} />
         </Routes>
       </MainLayout>
-
-      <Analytics />
     </Router>
   );
 }
