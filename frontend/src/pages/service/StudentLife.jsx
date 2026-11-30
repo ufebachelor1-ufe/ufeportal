@@ -144,6 +144,11 @@ const newsletters = [
     url: "https://www.canva.com/design/DAHZ1OeDH5o/c4VVAhazdbIlaBQ7mc-tHA/view?embed",
     link: "https://canva.link/l22l3w2lbpqyevx",
   },
+    {
+    title: "Дугаар 5",
+    url: "https://www.canva.com/design/DAHcEa_pGxc/y4iIfdsUrdgnOhkxqGvbxg/view?embed",
+    link: "https://canva.link/4rnhty3j6841nbb",
+  },
 ];
 
 const videos = [
