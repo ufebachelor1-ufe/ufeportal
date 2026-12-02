@@ -2,7 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect, useRef } from 'react';
 import { supabase2 } from '../supabase2';
 import Announcements from './Announcements';
-import Vid from './vid';
+import Vid, { getVideoId } from './vid';
 import ProgramsGlobePage from './miniglobe';
 import AdvancedSearch from './Advancedsearch';
 import Calendar from './bsa/calendar';
@@ -387,41 +387,153 @@ function LatestNews() {
   );
 }
 
-// ── Student newsletter (Canva MP4) videos ─────────────────────────────
-// Canva-exported student newsletter issues served from public/videos.
-// To add a new issue, drop the MP4 into public/videos and add its file name here (newest first).
-const NEWSLETTER_FILES = ["Дугаар 5.mp4","Дугаар 4.mp4"];
-const VIDEOS = NEWSLETTER_FILES.map((name) => `/videos/${encodeURIComponent(name)}`);
-const issueName = (i) => NEWSLETTER_FILES[i].replace(/\.mp4$/i, "");
+// ── Student newsletter videos (YouTube, unlisted) ──────────────────────
+// Canva-exported student newsletter issues hosted on YouTube (unlisted) to save Vercel bandwidth.
+// To add a new issue, upload it to YouTube as unlisted and add { name, id } here (newest first).
+// `id` can be the bare video ID or a full YouTube link (watch, youtu.be or shorts).
+const NEWSLETTER_ISSUES = [
+  { name: "Дугаар 5", id: "fTyWQGljx-4" },
+  { name: "Дугаар 4", id: "_Rvw3rBBjNU" },
+].map((issue) => ({ ...issue, id: getVideoId(issue.id) || issue.id }));
+
+// Loads the YouTube IFrame Player API once and resolves with window.YT
+let youTubeApiPromise = null;
+function loadYouTubeAPI() {
+  if (youTubeApiPromise) return youTubeApiPromise;
+  youTubeApiPromise = new Promise((resolve) => {
+    if (window.YT && window.YT.Player) {
+      resolve(window.YT);
+      return;
+    }
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === "function") prevReady();
+      resolve(window.YT);
+    };
+    const script = document.createElement("script");
+    script.src = "https://www.youtube.com/iframe_api";
+    script.async = true;
+    document.head.appendChild(script);
+  });
+  return youTubeApiPromise;
+}
 
 function NewsletterVideos() {
   const [active, setActive] = useState(0);
   const [inView, setInView] = useState(false);
+  const [seen, setSeen] = useState(false); // section has been in view at least once
+  const [playerReady, setPlayerReady] = useState(false);
+  const [shown, setShown] = useState(false); // fade the player in once it actually plays
   const containerRef = useRef(null);
-  const videoRefs = useRef([]);
+  const playerHostRef = useRef(null);
+  const playerRef = useRef(null);
+  const loadedIndexRef = useRef(0);
+  const errorCountRef = useRef(0);
+  const activeRef = useRef(active);
+  const inViewRef = useRef(inView);
+  activeRef.current = active;
+  inViewRef.current = inView;
 
-  const single = VIDEOS.length === 1;
-  const next = () => setActive((i) => (i + 1) % VIDEOS.length);
+  const single = NEWSLETTER_ISSUES.length === 1;
 
   // Only play while the section is on screen
   useEffect(() => {
-    const obs = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting), { threshold: 0.25 });
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        setInView(entry.isIntersecting);
+        if (entry.isIntersecting) setSeen(true);
+      },
+      { threshold: 0.25 }
+    );
     if (containerRef.current) obs.observe(containerRef.current);
     return () => obs.disconnect();
   }, []);
 
+  // Load the YouTube API and create the player only after the section was first in view
   useEffect(() => {
-    videoRefs.current.forEach((video, i) => {
-      if (!video) return;
-      if (i === active && inView) {
-        // Muted autoplay is allowed by browsers; ignore rejections (e.g. power saving modes)
-        video.play().catch(() => {});
-      } else {
-        video.pause();
-        if (i !== active) video.currentTime = 0;
-      }
+    if (!seen) return;
+    let cancelled = false;
+
+    loadYouTubeAPI().then((YT) => {
+      if (cancelled || !playerHostRef.current) return;
+      // YT.Player replaces its target element, so give it a child React does not manage
+      const target = document.createElement("div");
+      playerHostRef.current.appendChild(target);
+      const startIndex = activeRef.current;
+      loadedIndexRef.current = startIndex;
+
+      playerRef.current = new YT.Player(target, {
+        width: "100%",
+        height: "100%",
+        videoId: NEWSLETTER_ISSUES[startIndex].id,
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          iv_load_policy: 3,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          mute: 1,
+        },
+        events: {
+          onReady: (e) => {
+            if (cancelled) return;
+            e.target.mute();
+            setPlayerReady(true);
+          },
+          onStateChange: (e) => {
+            if (e.data === YT.PlayerState.PLAYING) {
+              errorCountRef.current = 0;
+              setShown(true);
+            } else if (e.data === YT.PlayerState.ENDED) {
+              if (single) {
+                e.target.seekTo(0);
+                e.target.playVideo();
+              } else {
+                setActive((i) => (i + 1) % NEWSLETTER_ISSUES.length);
+              }
+            }
+          },
+          onError: () => {
+            // Skip a broken video, but stop if every issue fails
+            if (single) return;
+            errorCountRef.current += 1;
+            if (errorCountRef.current < NEWSLETTER_ISSUES.length) {
+              setActive((i) => (i + 1) % NEWSLETTER_ISSUES.length);
+            }
+          },
+        },
+      });
     });
-  }, [active, inView]);
+
+    return () => {
+      cancelled = true;
+      if (playerRef.current) {
+        playerRef.current.destroy();
+        playerRef.current = null;
+      }
+      if (playerHostRef.current) playerHostRef.current.innerHTML = "";
+      setPlayerReady(false);
+    };
+  }, [seen, single]);
+
+  // Switch issue / play / pause depending on the active issue and visibility
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!playerReady || !player) return;
+    if (loadedIndexRef.current !== active) {
+      loadedIndexRef.current = active;
+      const videoId = NEWSLETTER_ISSUES[active].id;
+      if (inView) player.loadVideoById(videoId);
+      else player.cueVideoById(videoId);
+      return;
+    }
+    // Muted autoplay is allowed by browsers
+    if (inView) player.playVideo();
+    else player.pauseVideo();
+  }, [active, inView, playerReady]);
 
   return (
     <section
@@ -435,27 +547,14 @@ function NewsletterVideos() {
       <div className="relative flex flex-col gap-4 p-5 sm:absolute sm:inset-0 sm:flex-row sm:items-center sm:gap-8 sm:p-7 xl:gap-10">
         {/* Video stage on the left: keeps the portrait ratio, contained so nothing is cropped or stretched */}
         <div className="relative order-2 shrink-0 self-center h-[400px] sm:order-none sm:h-full aspect-[1210/1712] sm:max-w-[55%]">
-          {VIDEOS.map((src, i) => {
-            const isActive = i === active;
-            const isNext = i === (active + 1) % VIDEOS.length;
-            return (
-              <video
-                key={src}
-                ref={(el) => (videoRefs.current[i] = el)}
-                src={src}
-                muted
-                playsInline
-                loop={single}
-                preload={isActive ? "auto" : isNext ? "metadata" : "none"}
-                onEnded={single ? undefined : next}
-                onError={single ? undefined : () => isActive && next()}
-                aria-hidden={!isActive}
-                className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-700 ease-out drop-shadow-[0_20px_40px_rgba(0,0,0,0.45)] ${
-                  isActive ? "opacity-100" : "opacity-0"
-                }`}
-              />
-            );
-          })}
+          {/* YouTube player: no controls and non-interactive so it looks like a plain video */}
+          <div
+            ref={playerHostRef}
+            aria-hidden="true"
+            className={`absolute inset-0 w-full h-full pointer-events-none transition-opacity duration-700 ease-out drop-shadow-[0_20px_40px_rgba(0,0,0,0.45)] [&>iframe]:w-full [&>iframe]:h-full ${
+              shown ? "opacity-100" : "opacity-0"
+            }`}
+          />
         </div>
 
         {/* Right side: title, subtitle, issue indicators and CTA.
@@ -473,12 +572,12 @@ function NewsletterVideos() {
           {!single && (
             <div className="flex items-center self-center order-3 gap-3 sm:order-none sm:self-auto sm:mt-6">
               <div className="flex gap-2">
-                {VIDEOS.map((src, i) => (
+                {NEWSLETTER_ISSUES.map((issue, i) => (
                   <button
-                    key={src}
+                    key={issue.id}
                     type="button"
                     onClick={() => setActive(i)}
-                    aria-label={issueName(i)}
+                    aria-label={issue.name}
                     aria-current={i === active}
                     className={`h-1 rounded-full transition-all duration-300 ${
                       i === active ? "w-8 bg-white" : "w-4 bg-white/30 hover:bg-white/60"
@@ -486,7 +585,7 @@ function NewsletterVideos() {
                   />
                 ))}
               </div>
-              <span className="text-xs font-medium text-white/70">{issueName(active)}</span>
+              <span className="text-xs font-medium text-white/70">{NEWSLETTER_ISSUES[active].name}</span>
             </div>
           )}
 
