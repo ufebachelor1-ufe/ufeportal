@@ -43,6 +43,7 @@ export default function ProgramsPage() {
               study_duration
             `)
             .eq("degree", degree)
+            .eq("is_active", true)
             .order("majors"));
         } else {
           // programs table — original columns

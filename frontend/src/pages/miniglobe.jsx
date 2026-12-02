@@ -286,7 +286,7 @@ export default function ProgramsGlobePage() {
   useEffect(() => {
     const fetchPrograms = async () => {
       try {
-        const { data, error } = await supabase2.from("program_international").select("*");
+        const { data, error } = await supabase2.from("program_international").select("*").eq("is_active", true);
         if (error) throw error;
         setPrograms(data || []);
         const initialFiltered = (data || []).filter(

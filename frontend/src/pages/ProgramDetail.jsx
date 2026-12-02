@@ -498,6 +498,7 @@ export default function ProgramDetail() {
             .from("program_international")
             .select("*")
             .eq("id", id)
+            .eq("is_active", true)
             .single();
 
           if (error) throw error;
@@ -524,6 +525,7 @@ export default function ProgramDetail() {
           .from("program_international")
           .select("*")
           .eq("id", id)
+          .eq("is_active", true)
           .single();
 
         if (intl) {
